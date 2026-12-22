@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数独メーカー</title>
+<meta name="description" content="タイトル・難易度・見た目・部品を選ぶと、無料AIチャットに投げる数独ゲームのプロンプトを作ります。返ってきたHTMLを機械チェックし、遊んで確かめたら公開用zipをダウンロードできます">
+<meta property="og:type" content="website">
+<meta property="og:title" content="数独メーカー">
+<meta property="og:description" content="無料AIチャットで数独ゲームを作って、機械チェック・動作テストをして、公開用zipにまとめます">
+<meta property="og:url" content="https://tamon-tm2.github.io/sudoku-maker/">
+<meta property="og:image" content="https://tamon-tm2.github.io/sudoku-maker/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: #EEF3F8; color: #1F2A37; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", system-ui, sans-serif; line-height: 1.6; }
+main { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 28px; margin: 8px 0 4px; }
+.lead { margin: 0 0 16px; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; font-size: 14px; }
+.steps li { padding: 4px 12px; border-radius: 999px; background: #DCE5EF; color: #55657A; }
+.steps li.on { background: #2D6CDF; color: #FFF; font-weight: bold; }
+.steps li.done { background: #1F2A37; color: #FFF; }
+section.card { background: #FFF; border: 1px solid #D3DDE8; border-radius: 14px; padding: 18px; margin: 0 0 18px; }
+section.card h2 { font-size: 19px; margin: 0 0 12px; }
+label { display: block; font-weight: bold; margin: 12px 0 4px; }
+label small, .lbl small { font-weight: normal; color: #55657A; }
+.lbl { font-weight: bold; margin: 14px 0 4px; }
+input[type=text], textarea { width: 100%; font: inherit; font-size: 15px; padding: 9px 11px; border: 1px solid #B6C4D4; border-radius: 9px; background: #FBFDFF; color: inherit; }
+textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; min-height: 220px; white-space: pre; resize: vertical; }
+.hint { margin: 6px 0 0; font-size: 13px; color: #55657A; }
+.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.choices.wide { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+@media (max-width: 600px) { .choices, .choices.wide { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 420px) { .choices, .choices.wide { grid-template-columns: 1fr; } }
+.choices label { display: flex; align-items: flex-start; gap: 8px; font-weight: normal; margin: 0; padding: 9px 10px; border: 1px solid #B6C4D4; border-radius: 9px; background: #FBFDFF; cursor: pointer; }
+.choices label:has(input:checked) { border: 2px solid #2D6CDF; padding: 8px 9px; background: #EEF4FF; }
+.choices input { margin-top: 4px; }
+.choices label > span { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.choices small { font-size: 12px; color: #55657A; line-height: 1.5; }
+.tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: #DCE8FF; color: #1D4FA8; font-size: 11px; font-weight: bold; vertical-align: 1px; }
+/* 雰囲気の見本：小さな盤面 */
+.mood-prev { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; padding: 8px; border-radius: 8px; background: var(--bg); color: var(--tx); border: 1px solid rgba(0,0,0,0.18); }
+.mp-grid { display: grid; grid-template-columns: repeat(3, 22px); grid-template-rows: repeat(3, 22px); border: 2px solid var(--tx); background: var(--cell); }
+.mp-grid i { font-style: normal; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: bold; border: 1px solid var(--line); color: var(--tx); }
+.mp-grid i.in { color: var(--ac); }
+.mp-grid i.sel { background: var(--sel); }
+.mp-grid i.area { background: var(--soft); }
+.mp-btn { display: inline-block; padding: 3px 12px; border-radius: 999px; background: var(--ac); color: var(--at); font-weight: bold; font-size: 12px; }
+button { font: inherit; font-weight: bold; border: 0; border-radius: 999px; padding: 10px 22px; cursor: pointer; background: #2D6CDF; color: #FFF; }
+button.sub { background: transparent; color: #1F2A37; border: 2px solid #1F2A37; padding: 8px 18px; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+.btns { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 12px 0 0; }
+.msg { margin: 10px 0 0; font-size: 14px; }
+.err { color: #C0392B; font-weight: bold; }
+.ok { color: #1E8449; font-weight: bold; }
+.note { background: #FFF3D6; border-left: 4px solid #E0A030; padding: 8px 12px; border-radius: 6px; font-size: 14px; margin: 10px 0 0; }
+.human { background: #FDE2DE; border-left: 4px solid #C0392B; }
+ol.checks { list-style: none; padding: 0; margin: 0; }
+ol.checks li { padding: 8px 10px; border-bottom: 1px dashed #D3DDE8; }
+ol.checks li .mark { display: inline-block; width: 1.6em; font-weight: bold; }
+ol.checks li.pass .mark { color: #1E8449; }
+ol.checks li.fail .mark { color: #C0392B; }
+ol.checks li.skip .mark, ol.checks li.wait .mark { color: #8193A8; }
+ol.checks li .note2 { display: block; margin: 4px 0 0 1.6em; font-size: 13px; color: #55657A; }
+ol.checks li .why { display: block; margin: 4px 0 0 1.6em; font-size: 13px; color: #8A2F22; white-space: pre-wrap; word-break: break-all; }
+.checked { font-weight: bold; }
+iframe.play { width: 100%; max-width: 440px; height: 760px; max-height: 85vh; border: 2px solid #1F2A37; border-radius: 14px; background: #FFF; display: block; margin: 10px auto 0; }
+.preview pre { margin: 0; white-space: pre-wrap; font-size: 13px; background: #FBFDFF; border: 1px solid #D3DDE8; border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; }
+footer { font-size: 13px; color: #55657A; text-align: center; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>数独メーカー</h1>
+  <p class="lead">タイトル・難易度・見た目・部品を選ぶと、無料AIチャットに投げる用プロンプトを作ります。返ってきたHTMLを貼り戻すと機械チェックし、実際に遊んで確かめたら、公開用ファイル入りのzipをダウンロードできます。すべてこのブラウザの中だけで動き、どこにも送信しません。</p>
+  <ol class="steps" id="steps">
+    <li data-s="1">1 入力</li><li data-s="2">2 プロンプト</li><li data-s="3">3 チェック</li><li data-s="4">4 動作テスト</li><li data-s="5">5 zip</li>
+  </ol>
+
+  <section class="card" id="sec-input">
+    <h2>1. 数独の内容</h2>
+    <label for="f-title">タイトル <small>（必須。画面の見出し・README・zipのファイル名に使います）</small></label>
+    <input type="text" id="f-title" maxlength="40" placeholder="例：ねこ数独">
+    <div class="lbl">難易度 <small>（開いたときの難易度。ゲームの中でも3段階から選べます）</small></div>
+    <div class="choices" id="f-level">
+      <label><input type="radio" name="level" value="easy" checked><span><b>やさしい</b><small>初期数字 36〜40個</small></span></label>
+      <label><input type="radio" name="level" value="normal"><span><b>ふつう</b><small>初期数字 30〜34個</small></span></label>
+      <label><input type="radio" name="level" value="hard"><span><b>むずかしい</b><small>初期数字 24〜28個</small></span></label>
+    </div>
+    <div class="lbl">見た目の雰囲気</div>
+    <div class="choices wide" id="f-mood"></div>
+    <div class="lbl">追加機能の部品 <small>（チェックした部品だけプロンプトに入ります。「標準」は最初から入っています）</small></div>
+    <div class="choices wide" id="f-parts"></div>
+    <div class="btns"><button type="button" id="b-prompt">プロンプトを作る</button></div>
+    <p class="msg" id="m-input" aria-live="polite"></p>
+  </section>
+
+  <section class="card" id="sec-prompt" hidden>
+    <h2>2. 投げる用プロンプト</h2>
+    <p class="msg">コピーして、無料AIチャット（新しい会話）に貼って送信してください。</p>
+    <textarea class="code" id="o-prompt" readonly></textarea>
+    <div class="btns"><button type="button" id="b-copy-prompt">コピー</button><span class="msg" id="m-copy-prompt"></span></div>
+  </section>
+
+  <section class="card" id="sec-check" hidden>
+    <h2>3. 返ってきたHTMLをチェック</h2>
+    <p class="msg">チャットの返事をコピーして、ここに貼ってください。説明文や <code>```</code> が混ざっていても、&lt;!DOCTYPE から &lt;/html&gt; までを切り出します。</p>
+    <textarea class="code" id="f-html" placeholder="&lt;!DOCTYPE html&gt; …"></textarea>
+    <div class="btns">
+      <button type="button" id="b-check">チェックする</button>
+      <button type="button" class="sub" id="b-paste">クリップボードから貼る</button>
+      <span>書き直し回数：<b id="o-rewrites">0</b> / 2 回</span>
+    </div>
+    <p class="msg" id="m-extract"></p>
+    <p class="msg checked" id="m-checked" aria-live="polite"></p>
+    <ol class="checks" id="o-checks"></ol>
+    <div id="box-rewrite" hidden>
+      <p class="note">落ちた項目があります。下の書き直し用プロンプトをコピーして、<b>さっきと同じチャットの続き</b>に貼ってください。返ってきたHTMLを上の欄に貼り直して、もう一度チェックします。</p>
+      <textarea class="code" id="o-rewrite" readonly></textarea>
+      <div class="btns"><button type="button" id="b-copy-rewrite">コピー</button><span class="msg" id="m-copy-rewrite"></span></div>
+    </div>
+    <p class="note human" id="box-human" hidden>書き直しを2回しても通りませんでした。人間の確認に回してください（落ちた項目を見て手で直すか、入力を変えて「プロンプトを作る」からやり直します）。</p>
+  </section>
+
+  <section class="card" id="sec-play" hidden>
+    <h2>4. 動作テスト</h2>
+    <p class="msg">解きやすさ・見やすさは機械チェックでは見ていません。ここで実際に遊んで確かめてください。</p>
+    <div class="btns"><button type="button" class="sub" id="b-reload">最初から遊び直す</button></div>
+    <iframe class="play" id="o-play" sandbox="allow-scripts" title="動作テスト"></iframe>
+    <label style="margin-top:14px"><input type="checkbox" id="f-played"> 遊んで確認しました</label>
+  </section>
+
+  <section class="card" id="sec-zip" hidden>
+    <h2>5. 公開用ファイルをダウンロード</h2>
+    <p class="msg">zip には <b>index.html</b>（数独ゲーム）と <b>README.md</b>（遊び方と GitHub Pages での公開手順）が入ります。</p>
+    <div class="preview"><b>README.md</b><pre id="o-readme"></pre></div>
+    <div class="btns"><button type="button" id="b-zip" disabled>zipをダウンロード</button><span class="msg" id="m-zip"></span></div>
+  </section>
+
+  <footer>入力した内容はこのブラウザ（localStorage）にだけ保存されます。</footer>
+</main>
+
+<script>
+"use strict";
+// ===== 定義 =====
+const LEVELS = { easy: "やさしい", normal: "ふつう", hard: "むずかしい" };
+
+const MOODS = {
+  "明るくシンプル": { rule: "背景は明るい色、文字は濃い色、装飾は少なくシンプルに",
+    bg: "#FFFFFF", text: "#222222", cell: "#FFFFFF", line: "#C9CDD4", accent: "#2F6FEB", accentText: "#FFFFFF", soft: "#E8EEF9", sel: "#FFE08A" },
+  "ポップでカラフル": { rule: "明るい原色を複数使い、ボタンは丸みのある太い文字で楽しく",
+    bg: "#FFF6D6", text: "#2B2B2B", cell: "#FFFFFF", line: "#F2C14E", accent: "#FF3B5C", accentText: "#FFFFFF", soft: "#FFE7A3", sel: "#9BE7FF" },
+  "和風": { rule: "生成り色の背景に墨色の文字、朱色を差し色にして、明朝体で落ち着いた見た目に",
+    bg: "#F7F1E3", text: "#2B2B2B", cell: "#FFFCF4", line: "#CDBF9F", accent: "#D3381C", accentText: "#FFFFFF", soft: "#ECE2CC", sel: "#F6D5C9" },
+  "近未来的（ネオン）": { rule: "暗い背景に青と紫のネオン色の文字と枠線、発光したような見た目に",
+    bg: "#0B0F2A", text: "#E8F7FF", cell: "#141A3D", line: "#3A3F7A", accent: "#2FB8FF", accentText: "#0B0F2A", soft: "#1F2A5C", sel: "#4B2C8F" },
+  "落ち着いたダーク": { rule: "暗い灰色の背景に白い文字、差し色は1色だけにして落ち着いた見た目に",
+    bg: "#2A2D31", text: "#FFFFFF", cell: "#33373C", line: "#52575E", accent: "#E0A030", accentText: "#2A2D31", soft: "#3D4248", sel: "#6B5523" },
+};
+const MOOD_DEFAULT = "明るくシンプル";
+
+// 部品：プロンプトに入れる指示と、自動チェックで使う名前（std：最初からチェック済み）
+const PARTS = [
+  { id: "hint", label: "ヒント", std: true, desc: "押すと1マスだけ正解を表示",
+    rule: "- ヒント機能：ボタンを押すと1マスだけ正解を表示する（選択中のマスが空か間違いならそのマス、そうでなければ空いているマスのどれか）",
+    name: "- ヒントボタン：id=\"sd-hint\"" },
+  { id: "timer", label: "タイマー", std: true, desc: "経過時間を mm:ss で表示",
+    rule: "- タイマー表示：経過時間を mm:ss で表示する。新しい問題で0から数え直し、クリアしたら止める",
+    name: "- タイマー：id=\"sd-timer\"（文字は 03:25 のような mm:ss）" },
+  { id: "miss", label: "ミスチェック", std: true, desc: "正解と違う数字を赤く表示",
+    rule: "- 入力ミスのチェック表示：正解と違う数字を入れたマスを赤く表示する（ミスの回数でゲームを終わりにしない）",
+    name: "- 間違っているマス：class=\"sd-wrong\" を付ける（正しい数字に直すか消したら外す）" },
+  { id: "memo", label: "メモ（候補数字）", std: false, desc: "マスに候補の数字を小さく書ける",
+    rule: "- メモ機能：メモモードに切り替えると、マスに候補の数字を小さく複数書ける。もう一度押すと通常の入力に戻る",
+    name: "- メモ切り替えボタン：id=\"sd-memo\"。メモの数字はマスの中の class=\"sd-memo\" の要素に入れる" },
+  { id: "undo", label: "元に戻す", std: false, desc: "直前の入力を1手ずつ取り消す",
+    rule: "- 元に戻す：直前の入力を1手ずつ取り消せる",
+    name: "- 元に戻すボタン：id=\"sd-undo\"" },
+  { id: "best", label: "自己ベスト", std: false, desc: "難易度ごとの最速タイムを保存",
+    rule: "- 自己ベスト：難易度ごとのいちばん速いクリアタイムを保存して表示する（保存できない環境では「保存できません」と表示して続ける）",
+    name: "- 自己ベスト表示：id=\"sd-best\"" },
+  { id: "same", label: "同じ数字の強調", std: false, desc: "選んだマスと同じ数字も色で示す",
+    rule: "- 同じ数字の強調：選んだマスと同じ数字のマスも色で示す", name: "" },
+];
+
+const PROMPT_TEMPLATE = `あなたはブラウザで動く数独ゲームを作る担当です。
+出すものは index.html の中身だけです。説明文・前置き・コードブロックの囲みは付けないでください。
+
+作るゲーム：
+- タイトル：{{タイトル}}（<title> と画面の見出しに使う）
+- 開いたときの難易度：{{難易度}}
+- 見た目の雰囲気：{{雰囲気}}（背景 {{背景色}}、文字 {{文字色}}、差し色 {{差し色}}）
+
+数独の条件：
+- 9×9の数独盤面を表示する。開いたらすぐ問題が出て遊べる（スタート画面は付けない）
+- 難易度を選べる（やさしい／ふつう／むずかしい）。初期数字の目安：やさしい 36〜40個、ふつう 30〜34個、むずかしい 24〜28個
+- 「新しい問題」ボタンで、新しい問題をその場で自動生成する（決まった問題のリストから選ばない）
+- 生成した問題は解が1つになるようにする（完成盤面をランダムに作り、数字を1つ消すたびに解の数を数え、解が2つ以上になる数字は消さずに残す）
+- 数字入力用のボタン（1〜9と消去）。マスを選んでからボタンを押して入力する
+- 選択中のマスと、同じ行・列・ブロックを分かりやすく色で示す
+- 初期数字と入力した数字の色を変える。初期数字は変えられない
+- 完成判定：全部のマスが正しく埋まったらクリア表示を出す
+{{部品の指示}}
+- HTML、CSS、JavaScriptを1ファイルにまとめる。外部のライブラリ、画像、フォント、APIを読み込まない
+- スマートフォンでも遊べるレスポンシブ表示。数字は大きく読みやすく
+- 日本語で表示する
+- alert・confirm・prompt は使わない（確かめたいことは画面の中に表示する）
+- localStorage の読み書きは try/catch で囲む（使えない環境でも止まらないように）
+- 個人情報、APIキー、外部への送信コードを入れない
+- むずかしいの問題作りでも数秒以内に終わるようにする
+- URLはMarkdownリンク形式にせず、URLだけを書く
+
+自動チェックで使うので、次の名前を必ず付けてください（名前を変えない）：
+- 盤面：id="sd-board" の中に81個のマスを左上から右へ1行ずつ並べ、各マスに class="sd-cell" を付ける。マスの文字は数字1つだけ（空のマスは空文字）
+- 初期数字のマス：class="sd-given" も付ける
+- 選択中のマス：class="sd-selected" を付ける
+- 数字ボタン：data-num="1"〜data-num="9"、消去ボタン：data-num="0"
+- 新しい問題ボタン：id="sd-new"
+- 難易度のボタン3つ：data-level="easy"、data-level="normal"、data-level="hard"（押すとその難易度で新しい問題を作る）
+- クリア表示：id="sd-clear"（完成するまでは表示しない）
+{{部品の名前}}`;
+
+const REWRITE_TEMPLATE = `さっきの index.html は、次のチェックに落ちました。
+{{落ちた項目と理由}}
+
+落ちた箇所だけ直して、index.html の中身だけを出してください。
+説明文・前置き・コードブロックの囲みは付けないでください。
+自動チェックで使う名前（sd-board、sd-cell、sd-given、sd-selected、data-num、sd-new、data-level、sd-clear など）は変えないでください。`;
+
+const README_TEMPLATE = `# {{タイトル}}
+ブラウザで遊べる数独です。問題は毎回その場で自動生成され、答えが1つだけになるように作られます。
+
+## 遊び方
+1. マスを選ぶ（選んだマスと、同じ行・列・ブロックに色が付きます）
+2. 下の数字ボタン（1〜9）で入力する。「消去」で消せます
+3. 全部のマスを正しく埋めるとクリアです
+- 難易度：やさしい／ふつう／むずかしい（開いたときは「{{難易度}}」）
+- 「新しい問題」で別の問題になります
+
+## 機能
+{{機能}}
+
+## 公開手順（GitHub Pages）
+1. GitHub で新しいリポジトリを作る（Public）
+2. この zip の中の index.html と README.md をアップロードする（Add file > Upload files）
+3. Settings > Pages で、Branch を main、フォルダを / (root) にして Save
+4. 1〜2分後に https://ユーザー名.github.io/リポジトリ名/ で遊べます
+
+## 作り方
+数独メーカー（https://tamon-tm2.github.io/sudoku-maker/）で、無料AIチャットに作ってもらいました。`;
+
+const MAX_REWRITES = 2;
+const AUTO_LIMIT_SEC = 90;
+const STORE_KEY = "sudoku-maker:v1";
+const $ = (id) => document.getElementById(id);
+const fill = (tpl, map) => tpl.replace(/\{\{([^}]+)\}\}/g, (all, k) => (k in map ? map[k] : all));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const oneLine = (s) => String(s || "").replace(/\s+/g, " ").trim();
+
+// ===== 入力欄を作る =====
+function buildInputs() {
+  const mood = $("f-mood");
+  for (const [name, m] of Object.entries(MOODS)) {
+    const st = `--bg:${m.bg};--tx:${m.text};--cell:${m.cell};--line:${m.line};--ac:${m.accent};--at:${m.accentText};--soft:${m.soft};--sel:${m.sel}`;
+    mood.insertAdjacentHTML("beforeend", `<label><input type="radio" name="mood" value="${esc(name)}"${name === MOOD_DEFAULT ? " checked" : ""}><span><b>${esc(name)}</b>
+      <span class="mood-prev" style="${st}"><span class="mp-grid"><i>5</i><i class="area"></i><i class="area in">3</i><i class="area"></i><i class="sel"></i><i class="area">7</i><i>9</i><i class="area in">1</i><i></i></span><span class="mp-btn">新しい問題</span></span>
+      <small>${esc(m.rule)}</small></span></label>`);
+  }
+  const parts = $("f-parts");
+  for (const p of PARTS) {
+    parts.insertAdjacentHTML("beforeend", `<label><input type="checkbox" name="part" value="${p.id}"${p.std ? " checked" : ""}><span><b>${esc(p.label)}${p.std ? '<span class="tag">標準</span>' : ""}</b><small>${esc(p.desc)}</small></span></label>`);
+  }
+}
+
+function readInput() {
+  return {
+    title: oneLine($("f-title").value),
+    level: (document.querySelector('input[name=level]:checked') || {}).value || "easy",
+    mood: (document.querySelector('input[name=mood]:checked') || {}).value || MOOD_DEFAULT,
+    parts: [...document.querySelectorAll('input[name=part]:checked')].map((x) => x.value),
+  };
+}
+function setInputs(v) {
+  if (!v || typeof v !== "object") return;
+  if (typeof v.title === "string") $("f-title").value = v.title;
+  const lv = document.querySelector(`input[name=level][value="${LEVELS[v.level] ? v.level : "easy"}"]`); if (lv) lv.checked = true;
+  for (const r of document.querySelectorAll("input[name=mood]")) if (r.value === v.mood) r.checked = true;
+  if (Array.isArray(v.parts)) for (const c of document.querySelectorAll("input[name=part]")) c.checked = v.parts.includes(c.value);
+}
+function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(readInput())); } catch (e) {} }
+function load() { try { setInputs(JSON.parse(localStorage.getItem(STORE_KEY) || "null")); } catch (e) {} }
+
+// ===== プロンプト・README =====
+function makePrompt(inp) {
+  const m = MOODS[inp.mood] || MOODS[MOOD_DEFAULT];
+  const sel = PARTS.filter((p) => inp.parts.includes(p.id));
+  return fill(PROMPT_TEMPLATE, {
+    "タイトル": inp.title, "難易度": LEVELS[inp.level], "雰囲気": m.rule,
+    "背景色": m.bg, "文字色": m.text, "差し色": m.accent,
+    "部品の指示": sel.map((p) => p.rule).join("\n"),
+    "部品の名前": sel.filter((p) => p.name).map((p) => p.name).join("\n"),
+  }).replace(/\n{3,}/g, "\n\n").replace(/\n+$/, "");
+}
+function makeReadme(inp) {
+  const sel = PARTS.filter((p) => inp.parts.includes(p.id));
+  const feats = ["- 全部のマスを正しく埋めると「クリア」表示", ...sel.map((p) => `- ${p.label}：${p.desc}`)];
+  return fill(README_TEMPLATE, { "タイトル": inp.title, "難易度": LEVELS[inp.level], "機能": feats.join("\n") });
+}
+
+// ===== 貼られた返事から HTML を切り出す =====
+function extractHtml(raw) {
+  const s = (raw || "").replace(/^\uFEFF/, "");
+  const start = s.search(/<!DOCTYPE/i);
+  const endM = /<\/html\s*>/ig; let end = -1, m;
+  while ((m = endM.exec(s))) end = m.index + m[0].length;
+  const out = { html: "", noDoctype: start < 0, truncated: end < 0 || (start >= 0 && end < start), trimmed: false };
+  if (start >= 0 && !out.truncated) { out.html = s.slice(start, end); out.trimmed = s.trim() !== out.html; }
+  else if (start >= 0) out.html = s.slice(start).replace(/\s*```\s*$/, "");
+  else out.html = s.trim();
+  return out;
+}
+
+// ===== 機械チェック（貼られた script はこの画面では実行しない） =====
+const lineOf = (text, idx) => text.slice(0, idx).split("\n").length;
+const snippet = (s) => { s = oneLine(s); return s.length > 70 ? s.slice(0, 70) + "…" : s; };
+function scripts(html) {
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi; const out = []; let m;
+  while ((m = re.exec(html))) out.push({ attrs: m[1], code: m[2], index: m.index + m[0].indexOf(">") + 1 });
+  return out;
+}
+const noComments = (html) => html.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, " "));
+
+// 1. HTMLとして開けるか
+function check1(html, ex) {
+  const why = [];
+  if (!html.trim()) return ["HTMLが貼られていません"];
+  if (ex.noDoctype) why.push("<!DOCTYPE html> がありません。HTMLファイルの全体を出してください");
+  if (ex.truncated) why.push("途中で切れています（</html> がありません）。最後まで出してください");
+  if (!/<html[\s>]/i.test(html)) why.push("<html> がありません");
+  if (!/<body[\s>]/i.test(html)) why.push("<body> がありません");
+  if (!/<script\b/i.test(html)) why.push("<script> がありません（ゲームの動きが入っていません）");
+  for (const s of scripts(html)) {
+    if (/\bsrc\s*=/i.test(s.attrs)) continue;
+    const type = (/\btype\s*=\s*["']?([^"'\s>]+)/i.exec(s.attrs) || [])[1];
+    if (type && !/^(text|application)\/(javascript|ecmascript)$/i.test(type) && type !== "module") continue;
+    if (type === "module") { why.push(`${lineOf(html, s.index)}行目：<script type="module"> は使わず、ふつうの <script> にしてください`); continue; }
+    try { new Function(s.code); } // 構文を確かめるだけで、実行はしない
+    catch (e) { why.push(`${lineOf(html, s.index)}行目から始まる <script> に文法エラー：${e.message}`); }
+  }
+  try {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    if (!doc.title.trim()) why.push("<title> が空です");
+  } catch (e) { why.push("HTMLとして読めません：" + e.message); }
+  return why;
+}
+
+// 2. 外部依存がないか
+function check2(html) {
+  const why = []; const h = noComments(html);
+  const rules = [
+    [/<script\b[^>]*\bsrc\s*=\s*["']?[^"'\s>]+/gi, "外部の script を読み込んでいます"],
+    [/<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?\/\/[^"'\s>]+/gi, "外部のファイル（CSS・フォントなど）を読み込んでいます"],
+    [/<(?:img|iframe|audio|video|source|embed|object|track)\b[^>]*\b(?:src|data)\s*=\s*["']?(?:https?:)?\/\/[^"'\s>]+/gi, "外部の画像・音声・埋め込みを読み込んでいます"],
+    [/url\(\s*["']?(?:https?:)?\/\/[^)]+\)/gi, "CSS の url() で外部のファイルを読み込んでいます"],
+    [/@import\b[^;]+;?/gi, "CSS の @import を使っています"],
+    [/\bfetch\s*\(/g, "fetch で外部と通信しています"],
+    [/\bXMLHttpRequest\b/g, "XMLHttpRequest で外部と通信しています"],
+    [/\bnew\s+(?:WebSocket|EventSource)\b/g, "外部と通信しています"],
+    [/\bsendBeacon\s*\(/g, "sendBeacon で外部へ送信しています"],
+    [/\bimport\s*\(\s*["'`]/g, "import() で外部のコードを読み込んでいます"],
+  ];
+  for (const [re, msg] of rules) {
+    let m; re.lastIndex = 0;
+    while ((m = re.exec(h))) why.push(`${lineOf(h, m.index)}行目：${msg}（${snippet(m[0])}）`);
+  }
+  return why;
+}
+
+// 静的に見る「止まる原因」（5. エラーが出ないか の一部）
+function staticStops(html) {
+  const why = []; const re = /(^|[^.\w$])(?:window\.)?(alert|confirm|prompt)\s*\(/g; let m;
+  for (const s of scripts(html)) {
+    re.lastIndex = 0;
+    while ((m = re.exec(s.code))) why.push(`${lineOf(html, s.index + m.index)}行目：${m[2]}() を使っています。動作テストの画面では動かず、止まる原因になります。画面の中に表示してください`);
+  }
+  return why;
+}
+
+// ===== 自動テスト（見えない画面の中で実際に操作する） =====
+// この関数は文字列にして、テストする HTML の最後に差し込む（この画面では実行しない）
+function sdRunner(O) {
+  var T0 = Date.now();
+  var STEPS = ["ページを開く", "最初の盤面を調べる", "難易度を切り替える", "新しい問題を作る", "入力・消去を試す", "部品を試す", "全部埋める", "クリア表示を待つ"];
+  function post(m) { m.sdAuto = O.token; try { parent.postMessage(m, "*"); } catch (e) {} }
+  function step(i) { post({ type: "progress", step: STEPS[i], n: i + 1, total: STEPS.length }); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  var R = {};
+  function res(k) { return R[k] || (R[k] = { why: [], notes: [], ok: null }); }
+  function fail(k, msg) { var r = res(k); if (r.why.indexOf(msg) < 0) r.why.push(msg); }
+  function note(k, msg) { res(k).notes.push(msg); }
+  function board() { return document.getElementById("sd-board"); }
+  function cells() { var b = board(); return b ? Array.prototype.slice.call(b.querySelectorAll(".sd-cell")) : []; }
+  function valOf(c) {
+    if (!c) return -1;
+    var inp = c.tagName === "INPUT" ? c : c.querySelector("input");
+    var t;
+    if (inp) t = inp.value;
+    else { var cl = c.cloneNode(true); Array.prototype.forEach.call(cl.querySelectorAll(".sd-memo"), function (e) { e.remove(); }); t = cl.textContent; }
+    t = String(t).replace(/\s/g, "");
+    return t === "" ? 0 : /^[1-9]$/.test(t) ? +t : -1;
+  }
+  function vals() { return cells().map(valOf); }
+  function sig() { return vals().join(","); }
+  function shown(el) {
+    if (!el || !el.isConnected) return false;
+    if (!el.getClientRects().length) return false;
+    for (var e = el; e && e.nodeType === 1; e = e.parentElement) {
+      var cs = getComputedStyle(e);
+      if (cs.visibility === "hidden" || cs.display === "none" || parseFloat(cs.opacity) === 0) return false;
+    }
+    var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+  }
+  function numBtn(d) {
+    var list = Array.prototype.slice.call(document.querySelectorAll('[data-num="' + d + '"]'));
+    return list.filter(function (b) { return !b.disabled; })[0] || list[0] || null;
+  }
+  function pointer(el) {
+    ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach(function (t) {
+      var C = t.indexOf("pointer") === 0 && window.PointerEvent ? PointerEvent : MouseEvent;
+      el.dispatchEvent(new C(t, { bubbles: true, cancelable: true, view: window, isPrimary: true, button: 0 }));
+    });
+  }
+  function act(el) {
+    if (el.tagName === "OPTION") { var s = el.closest("select"); if (s) { s.value = el.value; s.dispatchEvent(new Event("change", { bubbles: true })); } return; }
+    el.click();
+  }
+  // 押して、効いたかを確かめる。click で効かなければ pointer 系のイベントも送る
+  async function press(getEl, ok, wait) {
+    var el = getEl(); if (!el) return false;
+    act(el);
+    for (var t = 0; t < wait; t += 40) { await sleep(40); if (ok()) return true; }
+    el = getEl(); if (!el) return false;
+    pointer(el);
+    for (t = 0; t < wait; t += 40) { await sleep(40); if (ok()) return true; }
+    return ok();
+  }
+  async function select(i) {
+    var c0 = cells()[i]; if (c0 && c0.classList.contains("sd-selected")) return true; // もう一度押すと選択が外れるゲームがあるので押さない
+    return press(function () { return cells()[i]; }, function () { var c = cells()[i]; return !!c && c.classList.contains("sd-selected"); }, 120);
+  }
+  async function input(i, d) {
+    if (!(await select(i))) selFail = true;
+    return press(function () { return numBtn(d); }, function () { return valOf(cells()[i]) === d; }, 160);
+  }
+  var selFail = false;
+  var ROW = function (i) { return Math.floor(i / 9); }, COL = function (i) { return i % 9; };
+  var BOX = function (i) { return Math.floor(ROW(i) / 3) * 3 + Math.floor(COL(i) / 3); };
+  var PEERS = [];
+  for (var a = 0; a < 81; a++) { PEERS.push([]); for (var b = 0; b < 81; b++) if (a !== b && (ROW(a) === ROW(b) || COL(a) === COL(b) || BOX(a) === BOX(b))) PEERS[a].push(b); }
+  function free(g, i) { var u = 0; for (var k = 0; k < 20; k++) u |= 1 << g[PEERS[i][k]]; return 0x3FE & ~u; }
+  function count(g, limit, out) {
+    var best = -1, bm = 0, bc = 10;
+    for (var i = 0; i < 81; i++) { if (g[i]) continue; var m = free(g, i), c = 0, x = m; while (x) { x &= x - 1; c++; } if (!c) return 0; if (c < bc) { best = i; bm = m; bc = c; } }
+    if (best < 0) { if (out && !out.sol) out.sol = g.slice(); return 1; }
+    var n = 0;
+    for (var d = 1; d <= 9; d++) { if (!(bm & (1 << d))) continue; g[best] = d; n += count(g, limit - n, out); if (n >= limit) break; }
+    g[best] = 0; return n;
+  }
+  // 盤面を調べる：初期数字に食い違いがないか、解が1つか
+  function analyze(label) {
+    var cs = cells(), v = cs.map(valOf), giv = cs.map(function (c) { return c.classList.contains("sd-given"); });
+    var bad = v.map(function (x, i) { return x < 0 ? i : -1; }).filter(function (i) { return i >= 0; });
+    if (bad.length) fail(3, label + "：マスの文字が数字1つになっていません（" + (bad[0] + 1) + "番目のマス「" + String(cs[bad[0]].textContent).trim().slice(0, 12) + "」）");
+    var g = v.map(function (x) { return x > 0 ? x : 0; });
+    var nGiven = g.filter(Boolean).length;
+    var mism = g.map(function (x, i) { return (x > 0) !== giv[i] ? i : -1; }).filter(function (i) { return i >= 0; });
+    if (mism.length) fail(3, label + "：数字の入っているマスと class=\"sd-given\" のマスが合いません（" + (mism[0] + 1) + "番目のマスなど " + mism.length + " か所）");
+    for (var i = 0; i < 81; i++) if (g[i]) for (var k = 0; k < 20; k++) { var p = PEERS[i][k]; if (p > i && g[p] === g[i]) { fail(6, label + "：初期数字が同じ行・列・ブロックで重なっています（" + (ROW(i) + 1) + "行" + (COL(i) + 1) + "列と" + (ROW(p) + 1) + "行" + (COL(p) + 1) + "列の「" + g[i] + "」）"); return { n: nGiven, sol: null }; } }
+    var out = {}; var n = count(g.slice(), 2, out);
+    if (n === 0) fail(6, label + "：この初期数字では解けません（答えがありません）");
+    if (n >= 2) fail(6, label + "：答えが2つ以上あります（初期数字 " + nGiven + " 個）。数字を1つ消すたびに解の数を数え、2つ以上になる数字は消さずに残してください");
+    return { n: nGiven, sol: n === 1 ? out.sol : null, given: g };
+  }
+  async function waitChange(before, ms) { for (var t = 0; t < ms; t += 100) { await sleep(100); var s = sig(); if (s !== before && cells().length === 81 && vals().every(function (x) { return x >= 0; })) { await sleep(150); return true; } } return false; }
+  async function regen(getEl, label) {
+    var before = sig(), el = getEl(); if (!el) return false;
+    act(el); if (await waitChange(before, 8000)) return true;
+    el = getEl(); if (el) { pointer(el); if (await waitChange(before, 4000)) return true; }
+    return false;
+  }
+
+  async function run() {
+    step(0);
+    for (var t = 0; t < 6000 && document.readyState !== "complete"; t += 100) await sleep(100);
+    await sleep(700);
+    for (t = 0; t < 5000 && cells().length !== 81; t += 100) await sleep(100);
+    step(1);
+    var title = String(O.title || "");
+    if (title && document.title.indexOf(title) < 0 && (document.body.textContent || "").indexOf(title) < 0) fail(3, "タイトル「" + title + "」が <title> にも画面にもありません");
+    if (!board()) fail(3, "盤面（id=\"sd-board\"）がありません");
+    var n = cells().length;
+    if (board() && n !== 81) fail(3, "盤面のマス（class=\"sd-cell\"）が " + n + " 個です。81個にしてください");
+    for (var d = 0; d <= 9; d++) if (!numBtn(d)) fail(3, (d ? "数字ボタン data-num=\"" + d + "\"" : "消去ボタン data-num=\"0\"") + " がありません");
+    if (!document.getElementById("sd-new")) fail(3, "新しい問題ボタン（id=\"sd-new\"）がありません");
+    ["easy", "normal", "hard"].forEach(function (l) { if (!document.querySelector('[data-level="' + l + '"]')) fail(3, "難易度のボタン data-level=\"" + l + "\" がありません"); });
+    var clear = document.getElementById("sd-clear");
+    if (!clear) fail(3, "クリア表示（id=\"sd-clear\"）がありません");
+    else if (shown(clear)) fail(3, "まだ解いていないのに、クリア表示（id=\"sd-clear\"）が見えています。完成するまで隠してください");
+    var parts = O.parts;
+    if (parts.hint && !document.getElementById("sd-hint")) fail(4, "ヒントボタン（id=\"sd-hint\"）がありません");
+    if (parts.timer && !document.getElementById("sd-timer")) fail(4, "タイマー（id=\"sd-timer\"）がありません");
+    if (parts.memo && !document.getElementById("sd-memo")) fail(4, "メモ切り替えボタン（id=\"sd-memo\"）がありません");
+    if (parts.undo && !document.getElementById("sd-undo")) fail(4, "元に戻すボタン（id=\"sd-undo\"）がありません");
+    if (parts.best && !document.getElementById("sd-best")) fail(4, "自己ベスト表示（id=\"sd-best\"）がありません");
+    if (n !== 81 || !numBtn(1)) { R.stopped = "盤面か数字ボタンがないので、ここから先は試せませんでした"; return; }
+
+    var first = analyze("開いたときの問題");
+    var counts = [LEVELS_JA(O.level) + " " + first.n];
+    step(2);
+    var lv = {};
+    var order = O.level === "hard" ? ["easy", "hard"] : ["hard", "easy"];
+    for (var li = 0; li < order.length; li++) {
+      var l = order[li];
+      var ok = await regen(function () { return document.querySelector('[data-level="' + l + '"]'); });
+      if (!ok) ok = await regen(function () { return document.getElementById("sd-new"); });
+      if (!ok) { fail(3, "難易度「" + LEVELS_JA(l) + "」を押しても、新しい問題になりません"); continue; }
+      var an = analyze("「" + LEVELS_JA(l) + "」の問題"); lv[l] = an.n; counts.push(LEVELS_JA(l) + " " + an.n);
+    }
+    if (lv.easy != null && lv.hard != null && !(lv.easy > lv.hard)) fail(3, "難易度で初期数字の数が変わりません（やさしい " + lv.easy + " 個・むずかしい " + lv.hard + " 個）。むずかしいほど少なくしてください");
+    step(3);
+    var before = sig();
+    var okNew = await regen(function () { return document.getElementById("sd-new"); });
+    if (!okNew && document.getElementById("sd-new")) fail(3, "「新しい問題」（id=\"sd-new\"）を押しても、盤面が変わりません");
+    var cur = analyze("「新しい問題」で作った問題"); counts.push("新しい問題 " + cur.n);
+    note(6, "調べた問題 " + counts.length + " 問の初期数字：" + counts.join("・") + " 個");
+    if (!cur.sol) { R.stopped = "答えが1つに決まらない問題なので、入力とクリアは試せませんでした"; return; }
+    var S = cur.sol, G = cur.given;
+    var empties = []; for (var i = 0; i < 81; i++) if (!G[i]) empties.push(i);
+    var timerT0 = Date.now(), timer1 = parts.timer && document.getElementById("sd-timer") ? document.getElementById("sd-timer").textContent : null;
+
+    step(4);
+    // 間違った数字を入れて、ミス表示と消去を試す
+    var e0 = empties[0];
+    var peerVals = PEERS[e0].map(function (p) { return G[p]; }).filter(Boolean);
+    var cands = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(function (x) { return x !== S[e0]; });
+    cands.sort(function (x, y) { return (peerVals.indexOf(y) >= 0) - (peerVals.indexOf(x) >= 0); });
+    var wrong = cands.filter(function (x) { var b = numBtn(x); return b && !b.disabled; })[0] || cands[0];
+    if (!(await select(e0))) fail(3, "マスを押しても、選択中の印 class=\"sd-selected\" が付きません");
+    var typed = await press(function () { return numBtn(wrong); }, function () { return valOf(cells()[e0]) === wrong; }, 160);
+    if (!typed) { fail(3, "マスを選んで数字ボタンを押しても、数字が入りません"); R.stopped = "数字が入らないので、ここから先は試せませんでした"; return; }
+    if (parts.miss) {
+      await sleep(250);
+      if (!cells()[e0].classList.contains("sd-wrong")) fail(4, "正解と違う数字を入れたマスに class=\"sd-wrong\" が付きません（ミスチェック）");
+    }
+    await select(e0);
+    var erased = await press(function () { return numBtn(0); }, function () { return valOf(cells()[e0]) === 0; }, 160);
+    if (!erased) fail(3, "消去ボタン（data-num=\"0\"）を押しても、入れた数字が消えません");
+    else if (parts.miss) { await sleep(150); if (cells()[e0].classList.contains("sd-wrong")) fail(4, "消したあとも class=\"sd-wrong\" が残っています"); }
+    // 初期数字は変えられないこと
+    var gi = G.findIndex(function (x) { return x > 0; });
+    if (gi >= 0) {
+      await select(gi);
+      var other = G[gi] === 9 ? 8 : 9;
+      var nb = numBtn(other); if (nb) { act(nb); await sleep(200); }
+      if (valOf(cells()[gi]) !== G[gi]) fail(3, "初期数字のマスに別の数字を入れられてしまいます。初期数字は変えられないようにしてください");
+    }
+
+    step(5);
+    if (parts.undo && document.getElementById("sd-undo")) {
+      var u = empties[1];
+      if (await input(u, S[u])) {
+        var undone = await press(function () { return document.getElementById("sd-undo"); }, function () { return valOf(cells()[u]) === 0; }, 200);
+        if (!undone) fail(4, "元に戻す（id=\"sd-undo\"）を押しても、直前の入力が戻りません");
+      }
+    }
+    if (parts.memo && document.getElementById("sd-memo")) {
+      var mi = empties[2], md = S[mi] === 1 ? 2 : 1;
+      act(document.getElementById("sd-memo")); await sleep(150);
+      await select(mi);
+      var nbm = numBtn(md); if (nbm) { act(nbm); await sleep(200); }
+      var c = cells()[mi], memoEl = c && c.querySelector(".sd-memo");
+      if (!memoEl || String(memoEl.textContent).indexOf(String(md)) < 0) fail(4, "メモモードで数字を押しても、マスの中の class=\"sd-memo\" に数字が入りません");
+      else if (valOf(cells()[mi]) !== 0) fail(4, "メモの数字が、ふつうの数字として入ってしまいます");
+      act(document.getElementById("sd-memo")); await sleep(150);
+    }
+    if (parts.hint && document.getElementById("sd-hint")) {
+      var hi = empties[empties.length - 1];
+      await select(hi);
+      var before2 = vals();
+      act(document.getElementById("sd-hint"));
+      var changed = [];
+      for (t = 0; t < 1500; t += 100) {
+        await sleep(100);
+        var now = vals(); changed = [];
+        for (i = 0; i < 81; i++) if (now[i] !== before2[i]) changed.push(i);
+        if (changed.length) break;
+      }
+      if (!changed.length) fail(4, "ヒント（id=\"sd-hint\"）を押しても、どのマスにも正解が出ません");
+      else {
+        var nowv = vals();
+        var badH = changed.filter(function (i) { return nowv[i] !== S[i]; });
+        if (badH.length) fail(4, "ヒントで出た数字が正解と違います（" + (ROW(badH[0]) + 1) + "行" + (COL(badH[0]) + 1) + "列）");
+        else if (changed.length > 1) note(4, "ヒント1回で " + changed.length + " マス変わりました");
+      }
+    }
+    if (timer1 != null) {
+      var wait = 2200 - (Date.now() - timerT0); if (wait > 0) await sleep(wait);
+      var timer2 = document.getElementById("sd-timer").textContent;
+      if (!/\d{1,2}:\d{2}/.test(timer2)) fail(4, "タイマー（id=\"sd-timer\"）が mm:ss の形になっていません（「" + String(timer2).trim().slice(0, 20) + "」）");
+      else if (timer2 === timer1) fail(4, "タイマー（id=\"sd-timer\"）が進みません（2秒たっても「" + String(timer2).trim() + "」のまま）");
+    }
+
+    step(6);
+    if (document.getElementById("sd-clear") && shown(document.getElementById("sd-clear"))) fail(7, "全部埋める前から、クリア表示が見えています");
+    var todo = []; var v0 = vals();
+    for (i = 0; i < 81; i++) if (v0[i] !== S[i]) todo.push(i);
+    for (var k = 0; k < todo.length; k++) {
+      var ci = todo[k];
+      if (valOf(cells()[ci]) === S[ci]) continue;
+      if (!(await input(ci, S[ci]))) { fail(7, (ROW(ci) + 1) + "行" + (COL(ci) + 1) + "列に正解「" + S[ci] + "」を入れられませんでした（" + k + " / " + todo.length + " マス目）"); break; }
+      if (k % 9 === 8) post({ type: "progress", step: "全部埋める（" + (k + 1) + " / " + todo.length + " マス）", n: 7, total: STEPS.length });
+    }
+    if (selFail) fail(3, "マスを押しても、選択中の印 class=\"sd-selected\" が付きません");
+    step(7);
+    if (!res(7).why.length) {
+      var seen = false;
+      for (t = 0; t < 3000; t += 100) { await sleep(100); var cl = document.getElementById("sd-clear"); if (cl && shown(cl)) { seen = true; break; } }
+      if (!seen) fail(7, "全部のマスを正しく埋めても、クリア表示（id=\"sd-clear\"）が出ません。完成したらすぐ表示してください");
+      else note(7, todo.length + " マスを入れて、クリア表示が出ました");
+    }
+    if (parts.best && document.getElementById("sd-best")) note(4, "自己ベスト表示：「" + String(document.getElementById("sd-best").textContent).trim().slice(0, 30) + "」");
+  }
+  function LEVELS_JA(l) { return { easy: "やさしい", normal: "ふつう", hard: "むずかしい" }[l] || l; }
+  run().catch(function (e) { R.internal = String(e && e.message || e); }).then(function () {
+    post({ type: "done", R: R, errs: (window.__sdErrs || []).slice(0, 10), sec: Math.round((Date.now() - T0) / 1000) });
+  });
+}
+
+// テスト用の HTML：最初にエラーを集める script、最後に自動テストの script を差し込む
+function instrument(html, opts) {
+  const catcher = `<script>window.__sdErrs=[];addEventListener("error",function(e){window.__sdErrs.push((e.message||"エラー")+(e.lineno?"（"+e.lineno+"行目付近）":""))});addEventListener("unhandledrejection",function(e){window.__sdErrs.push("Promise のエラー："+(e.reason&&e.reason.message||e.reason))});<\/script>`;
+  const runner = `<script>(${sdRunner.toString()})(${JSON.stringify(opts).replace(/</g, "\\u003c")});<\/script>`;
+  let h = html;
+  const head = /<head\b[^>]*>/i.exec(h);
+  if (head) h = h.slice(0, head.index + head[0].length) + catcher + h.slice(head.index + head[0].length);
+  else h = h.replace(/<html\b[^>]*>/i, (m) => m + catcher);
+  const end = h.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
+  return end >= 0 ? h.slice(0, end) + runner + h.slice(end) : h + runner;
+}
+
+let autoFrame = null, autoTimer = null;
+function stopAuto() {
+  if (autoTimer) clearTimeout(autoTimer);
+  if (autoFrame) { autoFrame.remove(); autoFrame = null; }
+  window.onmessage = null;
+}
+function autoTest(html, inp, onProgress) {
+  stopAuto();
+  return new Promise((resolve) => {
+    const token = "t" + Math.random().toString(36).slice(2);
+    const parts = {}; for (const p of PARTS) parts[p.id] = inp.parts.includes(p.id);
+    const f = document.createElement("iframe");
+    f.setAttribute("sandbox", "allow-scripts");
+    f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
+    f.style.cssText = "position:fixed;right:0;bottom:0;width:420px;height:820px;opacity:0;pointer-events:none;z-index:-1;border:0";
+    const finish = (r) => { stopAuto(); resolve(r); };
+    window.onmessage = (e) => {
+      if (!f.contentWindow || e.source !== f.contentWindow || !e.data || e.data.sdAuto !== token) return;
+      if (e.data.type === "progress") onProgress(e.data);
+      if (e.data.type === "done") finish(e.data);
+    };
+    autoTimer = setTimeout(() => finish({ timeout: true, R: {}, errs: [] }), AUTO_LIMIT_SEC * 1000);
+    f.srcdoc = instrument(html, { token, title: inp.title, level: inp.level, parts });
+    autoFrame = f; document.body.appendChild(f);
+  });
+}
+
+// ===== チェックの一覧 =====
+const CHECK_NAMES = ["HTMLとして開ける", "外部依存なし", "必須要素がある（盤面81マス・数字ボタン・新しい問題・難易度・クリア表示）", "選んだ部品が動く", "エラーが出ない（開いて操作しても）", "答えが1つの問題になっている", "全部正しく埋めるとクリア表示が出る（自動テスト）"];
+function renderChecks(list) {
+  const ol = $("o-checks"); ol.innerHTML = "";
+  list.forEach((c, i) => {
+    const li = document.createElement("li");
+    li.className = c.state;
+    const mark = { pass: "✓", fail: "✗", skip: "－", wait: "…" }[c.state];
+    li.innerHTML = `<span class="mark">${mark}</span>${i + 1}. ${esc(CHECK_NAMES[i])}` +
+      (c.why && c.why.length ? `<span class="why">${esc(c.why.join("\n"))}</span>` : "") +
+      (c.note ? `<span class="note2">${esc(c.note)}</span>` : "");
+    ol.appendChild(li);
+  });
+}
+
+// ===== 画面の動き =====
+let current = { html: "", allPass: false, readme: "", inp: null };
+let attempts = 0, lastChecked = null, checkRun = 0;
+function setStep(n) { for (const li of document.querySelectorAll("#steps li")) { const s = +li.dataset.s; li.className = s < n ? "done" : s === n ? "on" : ""; } }
+function show(id, on) { $(id).hidden = !on; }
+async function copyText(text, msgEl, area) {
+  let done = false;
+  try { await navigator.clipboard.writeText(text); done = true; } catch (e) {}
+  if (!done && area) { // クリップボードの機能が使えないときは、欄を選んでコピーする
+    try { area.focus(); area.select(); done = document.execCommand("copy"); } catch (e) {}
+  }
+  msgEl.textContent = done ? "コピーしました" : "コピーできませんでした。欄の中を選んでコピーしてください";
+  msgEl.className = done ? "msg ok" : "msg err";
+}
+
+function resetAfterPrompt() {
+  stopAuto(); checkRun++;
+  attempts = 0; lastChecked = null; current = { html: "", allPass: false, readme: "", inp: null };
+  $("o-rewrites").textContent = "0"; $("o-checks").innerHTML = ""; $("m-checked").textContent = ""; $("m-extract").textContent = "";
+  show("box-rewrite", false); show("box-human", false); show("sec-play", false); show("sec-zip", false);
+  $("o-play").removeAttribute("srcdoc"); $("f-played").checked = false; $("b-zip").disabled = true; $("m-zip").textContent = "";
+}
+
+$("b-prompt").addEventListener("click", () => {
+  const inp = readInput(); const me = $("m-input");
+  if (!inp.title) { me.textContent = "タイトルを入れてください"; me.className = "msg err"; $("f-title").focus(); return; }
+  save();
+  resetAfterPrompt();
+  $("o-prompt").value = makePrompt(inp);
+  current.inp = inp;
+  me.textContent = "プロンプトを作りました。2. からコピーしてください"; me.className = "msg ok";
+  show("sec-prompt", true); show("sec-check", true); setStep(2);
+  $("sec-prompt").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+$("b-copy-prompt").addEventListener("click", () => { copyText($("o-prompt").value, $("m-copy-prompt"), $("o-prompt")); setStep(3); });
+$("b-copy-rewrite").addEventListener("click", () => copyText($("o-rewrite").value, $("m-copy-rewrite"), $("o-rewrite")));
+$("b-paste").addEventListener("click", async () => {
+  try { $("f-html").value = await navigator.clipboard.readText(); $("m-extract").textContent = ""; }
+  catch (e) { $("m-extract").textContent = "クリップボードを読めませんでした。欄に直接貼ってください"; $("m-extract").className = "msg err"; }
+});
+
+$("b-check").addEventListener("click", async () => {
+  const inp = current.inp || readInput();
+  const run = ++checkRun;
+  const ex = extractHtml($("f-html").value);
+  const html = ex.html;
+  const mx = $("m-extract");
+  mx.textContent = ex.trimmed ? "前後の説明文などを除いて、<!DOCTYPE から </html> までを切り出しました" : ""; mx.className = "msg";
+  if (html && html !== lastChecked) { attempts++; lastChecked = html; }
+  const rewrites = Math.max(0, attempts - 1);
+  $("o-rewrites").textContent = String(Math.min(rewrites, MAX_REWRITES));
+  show("box-rewrite", false); show("box-human", false); show("sec-zip", false); $("b-zip").disabled = true;
+  current.html = html; current.allPass = false;
+
+  const why = [check1(html, ex), check2(html), [], [], staticStops(html), [], []];
+  const list = why.map((w, i) => i < 2 ? { state: w.length ? "fail" : "pass", why: w } : { state: "wait", why: [], note: i === 2 ? "自動テストの順番を待っています" : "" });
+  renderChecks(list);
+  const mc = $("m-checked");
+  let auto = null;
+  if (why[0].length) {
+    for (let i = 2; i < 7; i++) list[i] = { state: i === 4 && why[4].length ? "fail" : "skip", why: i === 4 ? why[4] : [], note: "1. が落ちているので、自動テストはしていません" };
+  } else {
+    $("b-check").disabled = true;
+    const t0 = Date.now();
+    const tick = (p) => {
+      if (run !== checkRun) return;
+      const el = Math.round((Date.now() - t0) / 1000);
+      mc.textContent = `自動テスト中：${p ? p.step : "準備"}（${p ? p.n : 0} / ${p ? p.total : 8}）・経過 ${el} 秒・長くても残り約 ${Math.max(1, AUTO_LIMIT_SEC - el)} 秒`;
+      mc.className = "msg checked";
+    };
+    let lastP = null; tick(null);
+    const iv = setInterval(() => tick(lastP), 1000);
+    auto = await autoTest(html, inp, (p) => { lastP = p; tick(p); });
+    clearInterval(iv);
+    $("b-check").disabled = false;
+    if (run !== checkRun) return;
+    const R = auto.R || {};
+    const get = (k) => (R[k] || { why: [], notes: [] });
+    for (const k of [3, 4, 6, 7]) why[k - 1] = get(k).why.slice();
+    if (auto.errs && auto.errs.length) why[4] = why[4].concat(auto.errs.map((e) => "動かしたときのエラー：" + e));
+    if (R.internal) why[4].push("自動テストが途中で止まりました：" + R.internal);
+    if (auto.timeout) why[6].push(`自動テストが ${AUTO_LIMIT_SEC} 秒で終わりませんでした（問題作りが重すぎるか、画面が止まっています）`);
+    const stopped = R.stopped || (auto.timeout ? "時間切れ" : "");
+    for (let i = 2; i < 7; i++) {
+      const k = i + 1;
+      const w = why[i];
+      const notes = (k === 5) ? [] : get(k).notes;
+      let state = w.length ? "fail" : "pass";
+      if (!w.length && stopped && (k === 6 || k === 7 || k === 4) && !(k === 6 && get(6).notes.length)) state = "skip";
+      if (k === 4 && !w.length && !inp.parts.some((p) => ["hint", "timer", "miss", "memo", "undo", "best"].includes(p))) { list[i] = { state: "pass", why: [], note: "動きを確かめる部品は選んでいません" }; continue; }
+      list[i] = { state, why: w, note: state === "skip" ? stopped : notes.join("／") };
+      if (k === 4 && state === "pass") {
+        const names = PARTS.filter((p) => inp.parts.includes(p.id) && p.id !== "same").map((p) => p.label);
+        list[i].note = (names.length ? names.join("・") + " を試しました" : "") + (notes.length ? "／" + notes.join("／") : "");
+      }
+      if (k === 5 && state === "pass") list[i].note = stopped
+        ? `途中まで操作して、エラーなし（${stopped}）`
+        : `開く・難易度切り替え・新しい問題・入力・部品・クリアまで操作して、エラーなし（${auto.sec ?? "?"} 秒）`;
+    }
+  }
+  renderChecks(list);
+  const failed = list.map((c, i) => ({ c, i })).filter((x) => x.c.state !== "pass");
+  current.allPass = failed.length === 0;
+  if (current.allPass) {
+    mc.textContent = `${list.length} 項目すべて合格しました。4. で遊んで確かめてください`; mc.className = "msg ok";
+  } else {
+    const nf = list.filter((c) => c.state === "fail").length, ns = list.filter((c) => c.state === "skip").length;
+    mc.textContent = `不合格 ${nf} 項目` + (ns ? `・未実施 ${ns} 項目` : ""); mc.className = "msg err";
+    const lines = failed.map(({ c, i }) => `${i + 1}. ${CHECK_NAMES[i]}\n` + (c.why.length ? c.why.map((w) => "  - " + w).join("\n") : "  - " + (c.note || "試せませんでした")));
+    $("o-rewrite").value = fill(REWRITE_TEMPLATE, { "落ちた項目と理由": lines.join("\n") });
+    show("box-rewrite", true);
+    if (rewrites >= MAX_REWRITES) show("box-human", true);
+  }
+  // 動作テスト：HTMLとして開けるなら、落ちていても遊べるようにする
+  if (!why[0].length) { $("o-play").srcdoc = html; show("sec-play", true); $("f-played").checked = false; }
+  if (current.allPass) {
+    current.readme = makeReadme(inp);
+    $("o-readme").textContent = current.readme;
+    show("sec-zip", true); setStep(4);
+  } else setStep(3);
+  updateZip();
+});
+
+$("b-reload").addEventListener("click", () => { if (current.html) $("o-play").srcdoc = current.html; });
+$("f-played").addEventListener("change", () => { updateZip(); if ($("f-played").checked && current.allPass) setStep(5); });
+function updateZip() {
+  const ok = current.allPass && $("f-played").checked;
+  $("b-zip").disabled = !ok;
+  $("m-zip").textContent = current.allPass && !ok ? "4. で遊んで「遊んで確認しました」にチェックを入れると押せます" : "";
+  $("m-zip").className = "msg";
+}
+
+// ===== zip（無圧縮） =====
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files) {
+  const enc = new TextEncoder(); const parts = []; const central = []; let offset = 0;
+  const d = new Date();
+  const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2);
+  const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  for (const f of files) {
+    const name = enc.encode(f.name); const data = f.data; const crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+    ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
+    ch.setUint16(30, 0, true); ch.setUint16(32, 0, true); ch.setUint16(34, 0, true); ch.setUint16(36, 0, true); ch.setUint32(38, 0, true);
+    ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((s, a) => s + a.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+}
+function zipName(title) {
+  const base = title.replace(/[\\/:*?"<>|\u0000-\u001F\u007F]/g, "").replace(/\s+/g, "_").replace(/^[.\s_]+|[.\s_]+$/g, "").slice(0, 60);
+  return (base || "sudoku") + ".zip";
+}
+$("b-zip").addEventListener("click", () => {
+  if (!current.allPass || !$("f-played").checked) return;
+  const enc = new TextEncoder();
+  const html = current.html.endsWith("\n") ? current.html : current.html + "\n";
+  const blob = makeZip([
+    { name: "index.html", data: enc.encode(html) },
+    { name: "README.md", data: enc.encode(current.readme + "\n") },
+  ]);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = zipName(current.inp.title);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("m-zip").textContent = `${a.download} をダウンロードしました（index.html・README.md）`; $("m-zip").className = "msg ok";
+  setStep(5);
+});
+
+// ===== はじめ =====
+buildInputs();
+load();
+for (const el of document.querySelectorAll("#sec-input input")) el.addEventListener("change", save);
+$("f-title").addEventListener("input", save);
+setStep(1);
+</script>
+</body>
+</html>
