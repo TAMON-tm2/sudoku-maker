@@ -141,7 +141,7 @@ footer { font-size: 13px; color: #55657A; text-align: center; }
     <div class="btns"><button type="button" id="b-zip" disabled>zipをダウンロード</button><span class="msg" id="m-zip"></span></div>
   </section>
 
-  <footer>入力した内容はこのブラウザ（localStorage）にだけ保存されます。<br>版：2026-12-23b（1ファイルで出すように頼むプロンプト）</footer>
+  <footer>入力した内容はこのブラウザ（localStorage）にだけ保存されます。<br>版：2026-12-23c（途中で切れた返事の続きをつなげる）</footer>
 </main>
 
 <script>
@@ -257,6 +257,10 @@ const REWRITE_TEMPLATE = `さっきの index.html は、次のチェックに落
 直したところだけを出したり、HTML・CSS・JavaScript を分けたり、「…省略…」で省いたりしないでください。
 自動チェックで使う名前（sd-board、sd-cell、sd-given、sd-selected、data-num、sd-new、data-level、sd-clear など）は変えないでください。`;
 
+const CONTINUE_TEMPLATE = `さっきの index.html は途中で切れています。
+切れたところの行から、最後の </html> までの続きを、コードブロックで出してください。
+最初から出し直さなくてかまいません。説明文はいりません。`;
+
 const README_TEMPLATE = `# {{タイトル}}
 ブラウザで遊べる数独です。問題は毎回その場で自動生成され、答えが1つだけになるように作られます。
 
@@ -338,13 +342,33 @@ function makeReadme(inp) {
 }
 
 // ===== 貼られた返事から HTML を切り出す =====
+// \u8FD4\u4E8B\u304C\u9577\u304F\u3066\u9014\u4E2D\u3067\u5207\u308C\u3001\u300C\u7D9A\u304D\u300D\u304C\u5225\u306E\u30B3\u30FC\u30C9\u30D6\u30ED\u30C3\u30AF\u3067\u6765\u305F\u3068\u304D\uFF1A
+// <!DOCTYPE \u304C\u3042\u308B\u30D6\u30ED\u30C3\u30AF\u304B\u3089 </html> \u304C\u3042\u308B\u30D6\u30ED\u30C3\u30AF\u307E\u3067\u306E\u4E2D\u8EAB\u3092\u3064\u306A\u3052\u308B\uFF08\u9593\u306E ``` \u3084\u8AAC\u660E\u6587\u306F\u9664\u304F\uFF09
+function joinContinued(s) {
+  const fence = /```[^\n]*\n([\s\S]*?)(?:\n[ \t]*```[ \t]*(?=\n|$)|$)/g; const blocks = []; let m;
+  while ((m = fence.exec(s))) blocks.push(m[1].replace(/\s+$/, ""));
+  const a = blocks.findIndex((b) => /<!DOCTYPE/i.test(b));
+  let z = -1; blocks.forEach((b, i) => { if (/<\/html\s*>/i.test(b)) z = i; });
+  if (a < 0 || z <= a) return null;
+  let text = blocks[a];
+  for (const next of blocks.slice(a + 1, z + 1)) {
+    const cut = text.lastIndexOf("\n"), last = text.slice(cut + 1).trim(), first = next.split("\n")[0].trim();
+    if (last && first.startsWith(last)) text = text.slice(0, cut + 1) + next; // 続きが切れた行から書き直している
+    else if (/[\w$]$/.test(text) && /^[\w$]/.test(next)) text += next; // 単語の途中で切れた
+    else text += "\n" + next;
+  }
+  return { text, count: z - a + 1 };
+}
 function extractHtml(raw, title) {
-  const s = (raw || "").replace(/^\uFEFF/, "");
+  let s = (raw || "").replace(/^\uFEFF/, "");
+  const joined = /```/.test(s) ? joinContinued(s) : null;
+  if (joined) s = joined.text;
   const start = s.search(/<!DOCTYPE/i);
   const endM = /<\/html\s*>/ig; let end = -1, m;
   while ((m = endM.exec(s))) end = m.index + m[0].length;
   const out = { html: "", noDoctype: start < 0, truncated: end < 0 || (start >= 0 && end < start), trimmed: false, assembled: null };
-  if (start >= 0 && !out.truncated) { out.html = s.slice(start, end); out.trimmed = s.trim() !== out.html; }
+  if (joined) out.joined = joined.count;
+  if (start >= 0 && !out.truncated) { out.html = s.slice(start, end); out.trimmed = !!joined || s.trim() !== out.html; }
   else if (start >= 0) out.html = s.slice(start).replace(/\s*```\s*$/, "");
   else if (s.trim()) return assemble(s, title);
   return out;
@@ -807,14 +831,20 @@ $("b-check").addEventListener("click", async () => {
   const ex = extractHtml($("f-html").value, inp.title);
   const html = ex.html;
   const mx = $("m-extract");
-  mx.textContent = ex.trimmed ? "前後の説明文などを除いて、<!DOCTYPE から </html> までを切り出しました" : ""; mx.className = "msg";
+  mx.textContent = ex.joined ? `途中で切れた返事と続き（コードブロック ${ex.joined} つ）を、つなげて1つのファイルにしました`
+    : ex.trimmed ? "前後の説明文などを除いて、<!DOCTYPE から </html> までを切り出しました" : ""; mx.className = "msg";
+  if (ex.truncated && !ex.noDoctype) {
+    mx.textContent = "返事が途中で切れています（最後の </html> がありません）。下のプロンプト（続きを頼む文）をAIチャットの同じ会話に送り、出てきた続きを、いま貼った返事のすぐ後ろに貼ってから、もう一度チェックしてください（コードブロックが分かれていても、つなげてチェックします）";
+    mx.className = "msg err";
+  }
   const as = ex.assembled;
   if (as) {
     mx.textContent = `返事が1つのHTMLファイルになっていなかったので、コードブロックを1つのファイルにまとめました（CSS ${as.css}・HTML ${as.html}・JavaScript ${as.js}）。`
       + (as.missingJs ? "JavaScript（ゲームの動き）が見つかりません。返事に続きのコードブロックがあれば、それも一緒に貼ってください。なければ下の書き直し用プロンプトで、1ファイルで出し直してもらいます" : "");
     mx.className = as.missingJs ? "msg err" : "msg";
   }
-  if (html && html !== lastChecked) { attempts++; lastChecked = html; }
+  const cutOff = ex.truncated && !ex.noDoctype; // 途中で切れた返事：続きを頼むだけなので、書き直し回数に数えない
+  if (html && html !== lastChecked && !cutOff) { attempts++; lastChecked = html; }
   const rewrites = Math.max(0, attempts - 1);
   $("o-rewrites").textContent = String(Math.min(rewrites, MAX_REWRITES));
   show("box-rewrite", false); show("box-human", false); show("sec-zip", false); $("b-zip").disabled = true;
@@ -875,7 +905,7 @@ $("b-check").addEventListener("click", async () => {
     const nf = list.filter((c) => c.state === "fail").length, ns = list.filter((c) => c.state === "skip").length;
     mc.textContent = `不合格 ${nf} 項目` + (ns ? `・未実施 ${ns} 項目` : ""); mc.className = "msg err";
     const lines = failed.map(({ c, i }) => `${i + 1}. ${CHECK_NAMES[i]}\n` + (c.why.length ? c.why.map((w) => "  - " + w).join("\n") : "  - " + (c.note || "試せませんでした")));
-    $("o-rewrite").value = fill(REWRITE_TEMPLATE, { "落ちた項目と理由": lines.join("\n") });
+    $("o-rewrite").value = cutOff ? CONTINUE_TEMPLATE : fill(REWRITE_TEMPLATE, { "落ちた項目と理由": lines.join("\n") });
     show("box-rewrite", true);
     if (rewrites >= MAX_REWRITES) show("box-human", true);
   }
