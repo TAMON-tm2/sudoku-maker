@@ -187,8 +187,32 @@ const PARTS = [
     rule: "- 同じ数字の強調：選んだマスと同じ数字のマスも色で示す", name: "" },
 ];
 
+const FORMAT_SKELETON = `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>（タイトル）</title>
+<style>
+（CSS をすべてここに）
+</style>
+</head>
+<body>
+（画面の HTML）
+<script>
+（JavaScript をすべてここに）
+<\/script>
+</body>
+</html>`;
+
 const PROMPT_TEMPLATE = `あなたはブラウザで動く数独ゲームを作る担当です。
-出すものは index.html の中身だけです。説明文・前置き・コードブロックの囲みは付けないでください。
+
+【出力の形（いちばん大事）】
+- 出すのは index.html 1ファイルの全文だけです。1つのコードブロックに、<!DOCTYPE html> から </html> まで丸ごと入れてください
+- CSS は <style> の中、JavaScript は <script> の中に入れて、1ファイルにまとめる。HTML・CSS・JavaScript を別々のコードブロックやファイルに分けない
+- 「…省略…」「以下同様」などで省略しない。長くなっても最後の </html> まで出す
+- 形は次のとおり：
+${FORMAT_SKELETON}
 
 作るゲーム：
 - タイトル：{{タイトル}}（<title> と画面の見出しに使う）
@@ -222,13 +246,15 @@ const PROMPT_TEMPLATE = `あなたはブラウザで動く数独ゲームを作�
 - 新しい問題ボタン：id="sd-new"
 - 難易度のボタン3つ：data-level="easy"、data-level="normal"、data-level="hard"（押すとその難易度で新しい問題を作る）
 - クリア表示：id="sd-clear"（完成するまでは表示しない）
-{{部品の名前}}`;
+{{部品の名前}}
+
+もう一度：出すのは <!DOCTYPE html> から </html> までの index.html 1ファイルの全文を、1つのコードブロックで。CSS と JavaScript もその中に入れ、分けたり省略したりしないでください。`;
 
 const REWRITE_TEMPLATE = `さっきの index.html は、次のチェックに落ちました。
 {{落ちた項目と理由}}
 
-落ちた箇所だけ直して、index.html の中身だけを出してください。
-説明文・前置き・コードブロックの囲みは付けないでください。
+直した index.html を、<!DOCTYPE html> から </html> まで1つのコードブロックで丸ごと出してください。
+直したところだけを出したり、HTML・CSS・JavaScript を分けたり、「…省略…」で省いたりしないでください。
 自動チェックで使う名前（sd-board、sd-cell、sd-given、sd-selected、data-num、sd-new、data-level、sd-clear など）は変えないでください。`;
 
 const README_TEMPLATE = `# {{タイトル}}
@@ -312,15 +338,53 @@ function makeReadme(inp) {
 }
 
 // ===== 貼られた返事から HTML を切り出す =====
-function extractHtml(raw) {
+function extractHtml(raw, title) {
   const s = (raw || "").replace(/^\uFEFF/, "");
   const start = s.search(/<!DOCTYPE/i);
   const endM = /<\/html\s*>/ig; let end = -1, m;
   while ((m = endM.exec(s))) end = m.index + m[0].length;
-  const out = { html: "", noDoctype: start < 0, truncated: end < 0 || (start >= 0 && end < start), trimmed: false };
+  const out = { html: "", noDoctype: start < 0, truncated: end < 0 || (start >= 0 && end < start), trimmed: false, assembled: null };
   if (start >= 0 && !out.truncated) { out.html = s.slice(start, end); out.trimmed = s.trim() !== out.html; }
   else if (start >= 0) out.html = s.slice(start).replace(/\s*```\s*$/, "");
-  else out.html = s.trim();
+  else if (s.trim()) return assemble(s, title);
+  return out;
+}
+
+// HTML\u30FBCSS\u30FBJavaScript \u304C\u5225\u3005\u306E\u30B3\u30FC\u30C9\u30D6\u30ED\u30C3\u30AF\u3067\u8FD4\u3063\u3066\u304D\u305F\u3068\u304D\u30011\u3064\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u307E\u3068\u3081\u308B
+function kindOf(lang, code) {
+  lang = (lang || "").toLowerCase();
+  if (/^(css|scss|less)$/.test(lang)) return "css";
+  if (/^(html?|xml|xhtml|vue|svelte)$/.test(lang)) return "html";
+  if (/^(js|javascript|jsx|mjs|ts|typescript)$/.test(lang)) return "js";
+  const t = code.trim();
+  if (t.startsWith("<")) return "html";
+  // CSS の var(--bg) を JavaScript と見まちがえないように、宣言の形で見る
+  const looksJs = /\b(?:function\s*[\w$(]|const\s+[\w${[]|let\s+[\w${[]|var\s+[\w$]|return\b|document\.|window\.|addEventListener\s*\()|=>/.test(t);
+  if (!looksJs && /^(?:\/\*[\s\S]*?\*\/\s*)*(?:@[\w-]+|:root|[*.#\[a-zA-Z][^{};]*)\{/.test(t)) return "css";
+  return "js";
+}
+function assemble(s, title) {
+  const blocks = []; const fence = /```[ \t]*([\w+#-]*)[^\n]*\n([\s\S]*?)(?:\n```|$)/g; let m;
+  while ((m = fence.exec(s))) if (m[2].trim()) blocks.push({ kind: kindOf(m[1], m[2]), code: m[2].replace(/\s+$/, "") });
+  if (!blocks.length) blocks.push({ kind: kindOf("", s), code: s.trim() });
+  const pick = (k) => blocks.filter((b) => b.kind === k).map((b) => b.code);
+  const css = pick("css"), html = pick("html"), js = pick("js");
+  const htmlText = html.join("\n");
+  const hasScript = /<script\b[^>]*>\s*\S/i.test(htmlText);
+  const out = { html: "", noDoctype: false, truncated: false, trimmed: false,
+    assembled: { css: css.length, html: html.length, js: js.length, missingJs: !js.length && !hasScript, missingHtml: !html.length && !js.length } };
+  const style = css.length ? `<style>\n${css.join("\n\n")}\n</style>\n` : "";
+  const script = js.length ? `<script>\n${js.join("\n\n").replace(/<\/script/gi, "<\\/script")}\n<\/script>\n` : "";
+  let doc;
+  if (/<html[\s>]/i.test(htmlText)) { // <html> \u304B\u3089\u59CB\u307E\u308B\u5168\u4F53\uFF08<!DOCTYPE \u3060\u3051\u306A\u3044\uFF09
+    doc = htmlText;
+    if (style) doc = /<\/head\s*>/i.test(doc) ? doc.replace(/<\/head\s*>/i, (t) => style + t) : doc.replace(/<body\b/i, (t) => style + t);
+    if (script) doc = /<\/body\s*>/i.test(doc) ? doc.replace(/<\/body\s*>(?![\s\S]*<\/body)/i, (t) => script + t) : doc + "\n" + script;
+    doc = "<!DOCTYPE html>\n" + doc;
+  } else {
+    doc = `<!DOCTYPE html>\n<html lang="ja">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(title || "\u6570\u72EC")}</title>\n${style}</head>\n<body>\n${htmlText}\n${script}</body>\n</html>`;
+  }
+  out.html = doc;
   return out;
 }
 
@@ -338,11 +402,13 @@ const noComments = (html) => html.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/
 function check1(html, ex) {
   const why = [];
   if (!html.trim()) return ["HTMLが貼られていません"];
+  const as = ex.assembled;
+  if (as && as.missingJs) why.push(`返事が分かれていて（CSS ${as.css}・HTML ${as.html} ブロック）、JavaScript（ゲームの動き）がありませんでした。HTML・CSS・JavaScript を分けずに、<!DOCTYPE html> から </html> までの1ファイルを、1つのコードブロックで丸ごと出してください`);
   if (ex.noDoctype) why.push("<!DOCTYPE html> がありません。HTMLファイルの全体を出してください");
   if (ex.truncated) why.push("途中で切れています（</html> がありません）。最後まで出してください");
   if (!/<html[\s>]/i.test(html)) why.push("<html> がありません");
   if (!/<body[\s>]/i.test(html)) why.push("<body> がありません");
-  if (!/<script\b/i.test(html)) why.push("<script> がありません（ゲームの動きが入っていません）");
+  if (!/<script\b/i.test(html) && !(as && as.missingJs)) why.push("<script> がありません（ゲームの動きが入っていません）");
   for (const s of scripts(html)) {
     if (/\bsrc\s*=/i.test(s.attrs)) continue;
     const type = (/\btype\s*=\s*["']?([^"'\s>]+)/i.exec(s.attrs) || [])[1];
@@ -738,10 +804,16 @@ $("b-paste").addEventListener("click", async () => {
 $("b-check").addEventListener("click", async () => {
   const inp = current.inp || readInput();
   const run = ++checkRun;
-  const ex = extractHtml($("f-html").value);
+  const ex = extractHtml($("f-html").value, inp.title);
   const html = ex.html;
   const mx = $("m-extract");
   mx.textContent = ex.trimmed ? "前後の説明文などを除いて、<!DOCTYPE から </html> までを切り出しました" : ""; mx.className = "msg";
+  const as = ex.assembled;
+  if (as) {
+    mx.textContent = `返事が1つのHTMLファイルになっていなかったので、コードブロックを1つのファイルにまとめました（CSS ${as.css}・HTML ${as.html}・JavaScript ${as.js}）。`
+      + (as.missingJs ? "JavaScript（ゲームの動き）が見つかりません。返事に続きのコードブロックがあれば、それも一緒に貼ってください。なければ下の書き直し用プロンプトで、1ファイルで出し直してもらいます" : "");
+    mx.className = as.missingJs ? "msg err" : "msg";
+  }
   if (html && html !== lastChecked) { attempts++; lastChecked = html; }
   const rewrites = Math.max(0, attempts - 1);
   $("o-rewrites").textContent = String(Math.min(rewrites, MAX_REWRITES));
